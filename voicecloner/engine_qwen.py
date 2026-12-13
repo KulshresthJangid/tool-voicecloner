@@ -35,11 +35,34 @@ class QwenEngine:
         except TypeError:
             self.model = Qwen3TTSModel.from_pretrained(p["model"], torch_dtype=dtype, **kw)
 
+    def mode(self) -> str:
+        """'xvector' (speaker embedding only: stable, intelligible) or 'icl' (reference codes + text:
+        closer match on GPU, but babbles/loops on the CPU 0.6B model). Override with VC_CLONE_MODE."""
+        m = os.environ.get("VC_CLONE_MODE", "").strip().lower()
+        if m in ("xvector", "icl"):
+            return m
+        return "xvector" if self.prof.get("device") == "cpu" else "icl"
+
+    def _trimmed_ref(self, ref_wav: str) -> str:
+        """Copy of the reference with leading/trailing silence removed and long pauses capped."""
+        from . import audio
+        out = paths.home() / "cache" / ("ref_" + str(abs(hash(ref_wav))) + "_" + os.path.basename(ref_wav))
+        if not out.exists():
+            x, sr = audio.read_wav(ref_wav)
+            audio.write_wav(out, audio.trim_and_cap(x, sr, cap=0.3), sr)
+        return str(out)
+
     def _prompt(self, ref_wav: str, ref_text: str):
-        key = ref_wav
+        key = (ref_wav, self.mode())
         if key not in self._prompts:
             fn = getattr(self.model, "create_voice_clone_prompt", None)
-            self._prompts[key] = fn(ref_audio=ref_wav, ref_text=ref_text) if fn else None
+            ref = self._trimmed_ref(ref_wav)
+            if not fn:
+                self._prompts[key] = None
+            elif self.mode() == "xvector":
+                self._prompts[key] = fn(ref_audio=ref, ref_text=None, x_vector_only_mode=True)
+            else:
+                self._prompts[key] = fn(ref_audio=ref, ref_text=ref_text)
         return self._prompts[key]
 
     def generate(self, text: str, ref_wav: str, ref_text: str, seed: int, max_new_tokens: int) -> Tuple[np.ndarray, int]:
@@ -53,7 +76,7 @@ class QwenEngine:
         if prompt is not None:
             kw["voice_clone_prompt"] = prompt
         else:
-            kw.update(ref_audio=ref_wav, ref_text=ref_text)
+            kw.update(ref_audio=self._trimmed_ref(ref_wav), ref_text=ref_text)
         with torch.inference_mode():
             wavs, sr = self.model.generate_voice_clone(**kw)
         w = wavs[0] if isinstance(wavs, (list, tuple)) else wavs
