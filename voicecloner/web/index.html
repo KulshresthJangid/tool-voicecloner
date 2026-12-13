@@ -200,6 +200,8 @@ canvas.wave{min-width:0;flex:1;width:100%}
   <div id="review" class="hide">
     <audio id="prevaudio" controls style="width:100%"></audio>
     <div id="tags" style="margin-top:10px"></div>
+    <div id="trsel" class="hide" style="margin-top:14px"><div class="hint">Transcribe with</div>
+      <div class="chips" style="margin-top:6px"><button class="chip on" data-tr="builtin" type="button" style="text-transform:none">Quick</button><button class="chip" data-tr="transcriptor" type="button" style="text-transform:none">Transcriptor · more careful, slower</button></div></div>
     <div class="lab"><span>What you said (word for word)</span><span class="hint" id="trhint">checking…</span></div>
     <textarea id="trans" rows="3"></textarea>
     <p class="hint">Fix any wrong word, and keep the "uh"s. The voice copy is only as good as this text.</p>
@@ -313,9 +315,9 @@ $("#to2").onclick=()=>go(2);
 let mr,stream,chunks=[],ctx,analyser,raf,t0,blob=null,curMood="calm",recTimer;
 function openRec(m){curMood=m;$("#sheetmood").textContent=m;$("#topic").textContent=TOPICS[Math.floor(Math.random()*TOPICS.length)];
   $("#feel").textContent="Say it "+FEEL[m]+". About 10 seconds.";resetRec();$("#sheet").classList.add("show")}
-function resetRec(){blob=null;$("#review").classList.add("hide");$("#recwrap").classList.remove("hide");$("#timer").textContent="0:00 / aim for 10 s";$("#recbar").style.width="0";$("#trans").value="";$("#savebtn").disabled=true;$("#consent").checked=false;
+function resetRec(){ANSEQ++;blob=null;$("#review").classList.add("hide");$("#recwrap").classList.remove("hide");$("#timer").textContent="0:00 / aim for 10 s";$("#recbar").style.width="0";$("#trans").value="";$("#savebtn").disabled=true;$("#consent").checked=false;
   $("#consentbox").classList.toggle("hide",!!VOICE&&VOICE.consent)}
-$("#sheetclose").onclick=()=>{stopRec(true);$("#sheet").classList.remove("show")};
+$("#sheetclose").onclick=()=>{ANSEQ++;stopRec(true);$("#sheet").classList.remove("show")};
 $("#redo").onclick=resetRec;
 $("#uplink").onclick=()=>$("#upfile").click();
 $("#upfile").onchange=e=>{const f=e.target.files[0];if(f)gotBlob(f)};
@@ -330,13 +332,27 @@ function stopRec(cancel){if(mr&&mr.state==="recording"){mr._cancel=cancel;mr.sto
 function drawMeter(){const c=$("#meter"),g=c.getContext("2d"),d=new Uint8Array(analyser.fftSize);
   (function f(){analyser.getByteTimeDomainData(d);g.clearRect(0,0,c.width,c.height);g.strokeStyle=getComputedStyle(document.body).getPropertyValue("--accent");g.lineWidth=2;g.beginPath();
    for(let i=0;i<d.length;i+=4){const x=i/d.length*c.width,y=d[i]/255*c.height;i?g.lineTo(x,y):g.moveTo(x,y)}g.stroke();raf=requestAnimationFrame(f)})()}
+let TR=localStorage.getItem("vc_tr")||"builtin", ANSEQ=0;
+function setTR(v){TR=v;localStorage.setItem("vc_tr",v);$$("#trsel .chip").forEach(c=>c.classList.toggle("on",c.dataset.tr===v))}
+$$("#trsel .chip").forEach(c=>c.onclick=()=>{setTR(c.dataset.tr);if(blob)analyzeBlob()});
+function showReport(p){$("#tags").innerHTML=`<span class="tag g">${p.duration}s</span><span class="tag g">peak ${p.peak_db} dB</span>`+p.warnings.map(w=>`<span class="tag w">${esc(w)}</span>`).join("")}
 async function gotBlob(b){blob=b;$("#recwrap").classList.add("hide");$("#review").classList.remove("hide");$("#prevaudio").src=URL.createObjectURL(b);
-  $("#tags").innerHTML="";$("#trhint").textContent="listening…";$("#trans").value="";$("#savebtn").disabled=true;
-  const fd=new FormData();fd.append("file",b,"clip.webm");
-  try{const r=await api("voice/analyze",{method:"POST",body:fd});const p=r.report;
-    $("#tags").innerHTML=`<span class="tag g">${p.duration}s</span><span class="tag g">peak ${p.peak_db} dB</span>`+p.warnings.map(w=>`<span class="tag w">${esc(w)}</span>`).join("");
-    $("#trans").value=r.transcript;$("#trhint").textContent="auto-transcribed · please check";$("#savebtn").disabled=false}
-  catch(e){$("#trhint").textContent=e.message;$("#trans").placeholder="Type exactly what you said";$("#savebtn").disabled=false}}
+  const ok=ST.transcribers.includes("transcriptor");$("#trsel").classList.toggle("hide",!ok);if(!ok&&TR!=="builtin")TR="builtin";setTR(TR);
+  analyzeBlob()}
+async function analyzeBlob(){const my=++ANSEQ;
+  $("#tags").innerHTML="";$("#trans").value="";$("#savebtn").disabled=true;
+  $("#trhint").textContent=TR==="transcriptor"?"sending to the transcriptor…":"listening…";
+  const fd=new FormData();fd.append("file",blob,"clip.webm");fd.append("engine",TR);
+  try{const r=await api("voice/analyze",{method:"POST",body:fd});if(my!==ANSEQ)return;showReport(r.report);
+    if(r.analysis_id){const t0=Date.now();
+      for(;;){await new Promise(z=>setTimeout(z,2000));if(my!==ANSEQ)return;
+        const j=await api("voice/analyze/"+r.analysis_id),sec=Math.round((Date.now()-t0)/1000);
+        if(j.state==="done"){$("#trans").value=j.transcript;$("#trhint").textContent="transcriptor · "+sec+"s · please check";break}
+        if(j.state==="error"){$("#trhint").innerHTML='<span class="bad">'+esc(j.error)+" (switch to Quick, or type it)</span>";$("#trans").placeholder="Type exactly what you said";break}
+        $("#trhint").textContent="transcriptor is working… "+sec+"s (it queues behind other jobs)"}
+    }else{$("#trans").value=r.transcript;$("#trhint").textContent="auto-transcribed · please check"}
+    if(my===ANSEQ)$("#savebtn").disabled=false}
+  catch(e){if(my!==ANSEQ)return;$("#trhint").innerHTML='<span class="bad">'+esc(e.message)+"</span>";$("#trans").placeholder="Type exactly what you said";$("#savebtn").disabled=false}}
 $("#savebtn").onclick=async()=>{const need=!VOICE.consent;if(need&&!$("#consent").checked)return toast("Please tick the box: it must be your own voice.");
   if(!$("#trans").value.trim())return toast("Add the words you said.");
   const fd=new FormData();fd.append("file",blob,"clip.webm");fd.append("text",$("#trans").value.trim());fd.append("consent",need?"true":"false");

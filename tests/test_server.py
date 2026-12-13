@@ -22,6 +22,12 @@ class ServerApi(unittest.TestCase):
         cls.tmp = tempfile.mkdtemp()
         os.environ.update(VOICECLONER_HOME=cls.tmp, VC_MOCK="1", VC_MAX_WORDS="40")
         os.environ.pop("VC_NO_AUTH", None)
+        sys.path.insert(0, os.path.dirname(__file__))
+        from stub_transcriptor import State, make_server
+        cls.stub = State(reply="hello this is a test clip, uh, spoken word for word")
+        cls.stub_srv = make_server(cls.stub)
+        os.environ.update(VC_TRANSCRIPTOR_URL="http://127.0.0.1:%d" % cls.stub_srv.server_address[1],
+                          VC_TRANSCRIPTOR_EMAIL="svc@example.com", VC_TRANSCRIPTOR_PASSWORD="svc-pass")
         from voicecloner import keys, server
         cls.server, cls.keys = server, keys
         server.init()
@@ -64,6 +70,27 @@ class ServerApi(unittest.TestCase):
         self.assertTrue(calm["has_clip"])
         self.assertEqual(serious["borrows"], "calm")
         self.assertTrue(v["consent"])
+
+    def test_04b_transcriptor_option(self):
+        st = self.c.get("/api/v1/status", headers=self.H).json()
+        self.assertEqual(st["transcribers"], ["builtin", "transcriptor"])
+        with open(self.clip, "rb") as f:
+            r = self.c.post("/api/v1/voice/analyze", headers=self.H, data={"engine": "transcriptor"}, files={"file": ("c.wav", f, "audio/wav")})
+        self.assertEqual(r.status_code, 202, r.text)
+        body = r.json()
+        self.assertIn("duration", body["report"])  # quality report is immediate
+        aid = body["analysis_id"]
+        self.assertEqual(self.c.get("/api/v1/voice/analyze/" + aid, headers={"Authorization": "Bearer " + self.key2}).status_code, 404)
+        for _ in range(100):
+            j = self.c.get("/api/v1/voice/analyze/" + aid, headers=self.H).json()
+            if j["state"] != "running":
+                break
+            time.sleep(0.2)
+        self.assertEqual(j["state"], "done", j)
+        self.assertIn("uh", j["transcript"])  # the filler word survived
+        with open(self.clip, "rb") as f:
+            bad = self.c.post("/api/v1/voice/analyze", headers=self.H, data={"engine": "nonsense"}, files={"file": ("c.wav", f, "audio/wav")})
+        self.assertEqual(bad.status_code, 400)
 
     def test_05_voices_are_private_per_key(self):
         v = self.c.get("/api/v1/voice", headers={"Authorization": "Bearer " + self.key2}).json()

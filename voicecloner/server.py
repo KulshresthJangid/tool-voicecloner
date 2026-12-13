@@ -21,7 +21,7 @@ from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel
 
-from . import __version__, accounts, audio, keys, narrate, paths, profiles, runtime, scoring
+from . import __version__, accounts, audio, keys, narrate, paths, profiles, runtime, scoring, transcriptor_client
 from .voices import VoiceStore
 
 WEB = Path(__file__).parent / "web"
@@ -74,6 +74,7 @@ Q: "queue.Queue[Job]" = queue.Queue()
 STATE: dict = {"prof": None, "profile": None, "engine": None, "last_used": time.time(), "running": None}
 _engine_lock = threading.Lock()
 _analyze_sem = threading.Semaphore(1)
+ANALYSES: Dict[str, dict] = {}  # id -> {owner, state, transcript, error, started}
 
 
 # ---------- setup ----------
@@ -352,7 +353,8 @@ def status(user: dict = Depends(auth)):
     return {"user": user["name"], "profile": STATE["profile"], "model": prof["model"], "device": prof["device"],
             "tested": bool(prof["tested"]) or bool(_rtf()), "realtime_factor": _rtf(), "mock": MOCK,
             "queue": Q.qsize() + (1 if STATE["running"] else 0), "max_words": MAX_WORDS,
-            "consent": _consented(v), "moods": profiles.MOODS, "ai_voice_tag": audio.AI_TAG}
+            "consent": _consented(v), "moods": profiles.MOODS, "ai_voice_tag": audio.AI_TAG,
+            "transcribers": _transcribers()}
 
 
 @app.get("/api/v1/voice")
@@ -392,9 +394,51 @@ async def _save_upload(file: UploadFile, td: str) -> Path:
     return wav
 
 
+def _transcribers() -> List[str]:
+    return ["builtin"] + (["transcriptor"] if transcriptor_client.configured() else [])
+
+
+def _run_transcriptor(aid: str, wav: Path) -> None:
+    a = ANALYSES[aid]
+    try:
+        a["transcript"] = transcriptor_client.transcribe_wav(wav)
+        a["state"] = "done"
+    except Exception as e:  # shown to the user; they can switch to the built-in transcriber
+        a["state"], a["error"] = "error", str(e)
+    finally:
+        a["seconds"] = round(time.time() - a["started"], 1)
+        wav.unlink(missing_ok=True)
+
+
 @app.post("/api/v1/voice/analyze")
-async def analyze(file: UploadFile = File(...), user: dict = Depends(auth)):
-    """Check a clip (level, length, noise) and auto-transcribe it. Nothing is saved."""
+async def analyze(file: UploadFile = File(...), engine: str = Form("builtin"), user: dict = Depends(auth)):
+    """Check a clip (level, length, noise) and transcribe it. Nothing is saved.
+
+    engine=builtin  : answers right away with the transcript.
+    engine=transcriptor : the existing transcriptor service (more careful, slower, queued). Answers 202 with an
+                          analysis_id; poll GET /api/v1/voice/analyze/{analysis_id}.
+    """
+    if engine not in ("builtin", "transcriptor"):
+        raise HTTPException(400, "engine must be 'builtin' or 'transcriptor'")
+    if engine == "transcriptor" and not transcriptor_client.configured():
+        raise HTTPException(400, "The transcriptor isn't connected on this server. Use engine=builtin.")
+    if engine == "transcriptor":
+        busy = [a for a in ANALYSES.values() if a["owner"] == user["name"] and a["state"] == "running"]
+        if busy:
+            raise HTTPException(429, "Your previous clip is still being transcribed. Wait for it to finish.")
+        for k in [k for k, v in ANALYSES.items() if time.time() - v["started"] > 1800]:
+            ANALYSES.pop(k, None)
+        tdir = paths.home() / "tmp"
+        tdir.mkdir(exist_ok=True)
+        keep = Path(tempfile.mkdtemp(dir=str(tdir)))
+        wav = await _save_upload(file, str(keep))
+        x, sr = audio.read_wav(wav)
+        rep = audio.analyze_clip(x, sr)
+        aid = uuid.uuid4().hex[:12]
+        ANALYSES[aid] = {"owner": user["name"], "state": "running", "transcript": None, "error": None, "started": time.time()}
+        threading.Thread(target=lambda: (_run_transcriptor(aid, wav), __import__("shutil").rmtree(keep, ignore_errors=True)),
+                         daemon=True).start()
+        return JSONResponse({"engine": "transcriptor", "analysis_id": aid, "state": "running", "report": rep}, status_code=202)
     if not _analyze_sem.acquire(timeout=1):
         raise HTTPException(503, "Busy transcribing another clip. Try again in a few seconds.")
     try:
@@ -404,9 +448,18 @@ async def analyze(file: UploadFile = File(...), user: dict = Depends(auth)):
             rep = audio.analyze_clip(x, sr)
             from . import transcribe
             text, _ = transcribe.transcribe(wav, STATE["prof"])
-        return {"report": rep, "transcript": text}
+        return {"engine": "builtin", "report": rep, "transcript": text}
     finally:
         _analyze_sem.release()
+
+
+@app.get("/api/v1/voice/analyze/{aid}")
+def analyze_result(aid: str, user: dict = Depends(auth)):
+    a = ANALYSES.get(aid)
+    if not a or a["owner"] != user["name"]:
+        raise HTTPException(404, "No such analysis (they are forgotten after 30 minutes).")
+    return {"state": a["state"], "transcript": a["transcript"], "error": a["error"],
+            "seconds": round((a.get("seconds") or time.time() - a["started"]), 1)}
 
 
 @app.put("/api/v1/voice/{mood}")

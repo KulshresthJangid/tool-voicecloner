@@ -14,6 +14,9 @@ Group=voicecloner
 WorkingDirectory=/mnt/hdd/voicecloner/tool-voicecloner
 Environment=VOICECLONER_HOME=/mnt/hdd/voicecloner/data
 Environment=PYTHONUNBUFFERED=1
+# Optional: VC_TRANSCRIPTOR_EMAIL / VC_TRANSCRIPTOR_PASSWORD (and VC_TRANSCRIPTOR_URL) for the transcriptor option.
+# Keep this file root-owned, mode 600, out of git.
+EnvironmentFile=-/etc/voicecloner.env
 Environment=VC_MAX_WORDS=120
 Environment=VC_IDLE_UNLOAD_S=900
 ExecStart=/mnt/hdd/voicecloner/data/venv/bin/python /mnt/hdd/voicecloner/tool-voicecloner/vc.py serve --port 7870

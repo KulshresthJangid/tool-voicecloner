@@ -107,6 +107,7 @@ new Audio(URL.createObjectURL(wav)).play();</pre>
 <p>Which moods have a clip, what each says, and which ones borrow. Also <code>consent</code>: whether you've confirmed the voice is yours.</p>
 <h3><span class="m POST">POST</span><span class="ep">/api/v1/voice/analyze</span></h3>
 <p>Multipart <code>file</code> (wav, mp3, m4a, webm…). Checks level, length and noise, and auto-transcribes. Saves nothing. Returns <code>{"report":{"duration","peak_db","noise_floor_db","warnings":[…]},"transcript":"…"}</code>. Warnings: too short (&lt;6 s), too quiet (peak &lt; −18 dB), clipping (peak &gt; −0.5 dB), noisy.</p>
+<p>Optional form field <code>engine</code>: <code>builtin</code> (default, quick) or <code>transcriptor</code> (the server's separate, more careful transcription service; only if <code>/status</code> lists it under <code>transcribers</code>). With <code>transcriptor</code> the call answers <b>202</b> straight away with the quality <code>report</code> and an <code>analysis_id</code>; poll <code>GET /api/v1/voice/analyze/{analysis_id}</code> until <code>state</code> is <code>done</code> (then read <code>transcript</code>) or <code>error</code> (then read <code>error</code>; nothing falls back silently). It can take a minute or two when the service is busy.</p>
 <h3><span class="m PUT">PUT</span><span class="ep">/api/v1/voice/{mood}</span></h3>
 <table><tr><th>field</th><th>meaning</th></tr>
 <tr><td>file</td><td>the clip: about 10 s of <b>natural</b> talking, "uh"s included, not reading aloud</td></tr>
