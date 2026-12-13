@@ -1,0 +1,16 @@
+[project]
+name = "voicecloner"
+version = "0.1.0"
+description = "Local voice cloning narrator: record your voice once, type a script, get a WAV. Nothing leaves your machine."
+requires-python = ">=3.8"
+dependencies = []
+
+[project.scripts]
+voicecloner = "voicecloner.cli:main"
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["voicecloner"]

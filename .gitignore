@@ -1,0 +1,8 @@
+data/
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.wav
+hardware.json
+.DS_Store
