@@ -231,8 +231,10 @@ class PwChange(BaseModel):
 
 @app.get("/api/v1/auth/config")
 def auth_config():
-    return {"signup": SIGNUP, "invite_required": SIGNUP == "invite", "min_password": accounts.MIN_PASSWORD,
-            "can_signup": SIGNUP == "open" or (SIGNUP == "invite" and bool(accounts.invite_code()))}
+    first = accounts.active_count() == 0 and SIGNUP != "closed"
+    return {"signup": SIGNUP, "first_user": first, "min_password": accounts.MIN_PASSWORD,
+            "invite_required": SIGNUP == "invite" and not first,
+            "can_signup": first or SIGNUP == "open" or (SIGNUP == "invite" and bool(accounts.invite_code()))}
 
 
 @app.post("/api/v1/auth/signup")
@@ -241,7 +243,8 @@ def signup(c: Creds, request: Request, response: Response):
     if SIGNUP == "closed":
         raise HTTPException(403, "Sign-ups are closed. Ask the owner for an account.")
     _throttle(request, "signup")
-    if SIGNUP == "invite" and not accounts.check_invite(c.invite or ""):
+    first = accounts.active_count() == 0  # the very first account (the owner) needs no invite
+    if SIGNUP == "invite" and not first and not accounts.check_invite(c.invite or ""):
         _throttle(request, "signup", record_fail=True)
         raise HTTPException(403, "That invite code isn't valid. Ask whoever invited you for the current one.")
     try:

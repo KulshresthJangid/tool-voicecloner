@@ -120,6 +120,15 @@ class ServerApi(unittest.TestCase):
         self.keys.revoke("carol")
         self.assertEqual(self.c.get("/api/v1/status", headers={"Authorization": "Bearer " + k}).status_code, 401)
 
+    def test_11a_first_account_needs_no_invite(self):
+        c = TestClient(self.server.app)
+        cfg = c.get("/api/v1/auth/config").json()
+        self.assertTrue(cfg["first_user"] and not cfg["invite_required"] and cfg["can_signup"])
+        r = c.post("/api/v1/auth/signup", json={"username": "owner1", "password": "longenough1"})
+        self.assertEqual(r.status_code, 200, r.text)
+        cfg = c.get("/api/v1/auth/config").json()
+        self.assertFalse(cfg["first_user"])  # from now on an invite is required
+
     def test_12_signup_login_session_flow(self):
         from voicecloner import accounts
         code = accounts.invite_code(create_new=True)

@@ -143,6 +143,10 @@ def disable(username: str) -> bool:
     return True
 
 
+def active_count() -> int:
+    return sum(1 for u in _load().values() if not u.get("disabled"))
+
+
 def listing() -> List[str]:
     return ["%-24s %s  %s" % (n, u["created"], "DISABLED" if u.get("disabled") else "active") for n, u in _load().items()]
 

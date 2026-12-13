@@ -118,7 +118,7 @@ canvas.wave{min-width:0;flex:1;width:100%}
       <input type="text" id="u" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
       <label class="fl" for="p">Password</label>
       <div style="position:relative"><input type="password" id="p" name="password" autocomplete="current-password" required style="padding-right:70px"><button type="button" class="ghost" id="pshow" style="position:absolute;right:6px;top:6px;padding:6px 10px">Show</button></div>
-      <div id="invwrap" class="hide"><label class="fl" for="inv">Invite code</label><input type="text" id="inv" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="from whoever invited you"></div>
+      <div id="invwrap" class="hide"><label class="fl" for="inv">Invite code</label><input type="text" id="inv" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="ask whoever invited you"></div>
       <p class="bad hint hide" id="gerr" style="margin:10px 0 0"></p>
       <button class="btn" id="gogo" type="submit" style="width:100%;margin-top:18px">Sign in</button>
     </form>
@@ -252,7 +252,7 @@ async function showGate(){
 function setMode(m){AUTHMODE=m;$$("#gmode .chip").forEach(c=>c.classList.toggle("on",c.dataset.mode===m));
   const su=m==="signup";
   $("#gtitle").innerHTML=su?"Create your <em>account.</em>":"Welcome <em>back.</em>";
-  $("#gsub").textContent=su?"Pick a username and password. Your voice stays private to your account.":"Sign in to your voice studio.";
+  $("#gsub").textContent=su?(CFG.first_user?"You're the first one here, so no invite is needed. This account will be the owner.":"Pick a username and password. Your voice stays private to your account."):"Sign in to your voice studio.";
   $("#invwrap").classList.toggle("hide",!(su&&CFG.invite_required));
   $("#gogo").textContent=su?"Create account":"Sign in";
   $("#p").autocomplete=su?"new-password":"current-password";
