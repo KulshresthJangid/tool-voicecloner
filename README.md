@@ -46,10 +46,22 @@ seed, score and start/end time per line (for captions). A take scoring under 0.9
 Mood comes from the reference clip (Qwen takes no emotion instruction). Missing moods borrow:
 serious -> calm, excited and funny -> warm. Optional `--engine chatterbox` (separate venv, `setup --engine chatterbox`, UNTESTED).
 
-## Test
+## Web app + API for other people (optional)
 
 ```bash
-python3 -m unittest discover -s tests
+python3 vc.py keys add alice        # prints a key once; each key gets its own private voice
+python3 vc.py serve --port 7870     # web UI at /, API guide at /guide, API under /api/v1 (127.0.0.1 only)
+```
+
+Put nginx in front (`deploy/nginx-voicecloner.conf`) and run it under systemd (`deploy/voicecloner.service`: lowest
+priority, memory cap). Everything needs a key; one job runs at a time, others queue. The in-app page `/guide` has curl,
+Python and JavaScript examples for every endpoint. `VC_MOCK=1 python3 vc.py serve` runs the UI with fake tone audio, no model.
+
+## Test
+
+
+```bash
+python3 -m unittest discover -s tests          # API tests need: pip install fastapi httpx python-multipart numpy soundfile
 ```
 
 Before publishing this tool for others, re-check the Qwen3-TTS (Apache-2.0) and Chatterbox (MIT) model pages.

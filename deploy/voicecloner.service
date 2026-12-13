@@ -1,0 +1,30 @@
+# systemd unit for the web UI + API. Adjust paths/user, then:
+#   sudo cp deploy/voicecloner.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now voicecloner
+# Limits keep a shared box safe: lowest CPU/IO priority, hard memory cap, 3 CPU threads max.
+[Unit]
+Description=voicecloner (local voice cloning web UI + API)
+After=network.target local-fs.target
+RequiresMountsFor=/mnt/hdd
+
+[Service]
+Type=simple
+User=voicecloner
+Group=voicecloner
+WorkingDirectory=/mnt/hdd/voicecloner/tool-voicecloner
+Environment=VOICECLONER_HOME=/mnt/hdd/voicecloner/data
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/mnt/hdd/voicecloner/data/venv/bin/python /mnt/hdd/voicecloner/tool-voicecloner/vc.py serve --port 7870
+Restart=on-failure
+RestartSec=5
+Nice=19
+CPUWeight=20
+CPUQuota=300%
+MemoryHigh=4500M
+MemoryMax=5500M
+IOSchedulingClass=idle
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target
