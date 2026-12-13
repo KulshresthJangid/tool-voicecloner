@@ -232,6 +232,7 @@ const hasClip=()=>VOICE&&VOICE.moods.some(m=>m.has_clip);
 /* ---------- status + voice ---------- */
 async function boot(){
   ST=await api("status");
+  if(ST.realtime_factor&&ST.realtime_factor>4)TAKES=1;
   const busy=ST.queue>0;$("#statusdot").classList.toggle("busy",busy);
   $("#statustxt").textContent=(ST.mock?"demo mode · ":"")+(busy?ST.queue+" in queue":"ready")+" · "+ST.device;
   await loadVoice();buildChips();

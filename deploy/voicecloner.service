@@ -1,5 +1,6 @@
 # systemd unit for the web UI + API. Adjust paths/user, then:
 #   sudo cp deploy/voicecloner.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now voicecloner
+# Measured on an i5-9300H CPU: peak ~6.3 GB RAM, ~12x real time, so caps are 7/8 GB.
 # Limits keep a shared box safe: lowest CPU/IO priority, hard memory cap, 3 CPU threads max.
 [Unit]
 Description=voicecloner (local voice cloning web UI + API)
@@ -13,14 +14,16 @@ Group=voicecloner
 WorkingDirectory=/mnt/hdd/voicecloner/tool-voicecloner
 Environment=VOICECLONER_HOME=/mnt/hdd/voicecloner/data
 Environment=PYTHONUNBUFFERED=1
+Environment=VC_MAX_WORDS=120
+Environment=VC_IDLE_UNLOAD_S=900
 ExecStart=/mnt/hdd/voicecloner/data/venv/bin/python /mnt/hdd/voicecloner/tool-voicecloner/vc.py serve --port 7870
 Restart=on-failure
 RestartSec=5
 Nice=19
 CPUWeight=20
 CPUQuota=300%
-MemoryHigh=4500M
-MemoryMax=5500M
+MemoryHigh=7000M
+MemoryMax=8000M
 IOSchedulingClass=idle
 NoNewPrivileges=true
 PrivateTmp=true
