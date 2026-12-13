@@ -15,7 +15,7 @@ from . import paths
 
 TORCH = ["torch==2.6.0", "torchaudio==2.6.0"]
 COMMON = ["qwen-tts==0.1.1", "transformers==4.57.3", "soundfile", "numpy", "faster-whisper==1.2.1",
-          "gradio>=4.44", "sounddevice", "imageio-ffmpeg"]
+          "gradio>=4.44", "fastapi", "uvicorn", "python-multipart", "sounddevice", "imageio-ffmpeg"]
 WIN_GPU_EXTRA = ["nvidia-cublas-cu12", "nvidia-cudnn-cu12"]
 
 

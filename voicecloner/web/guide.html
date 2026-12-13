@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>voicecloner · API guide</title>
+<style>
+:root{--bg:#0c0d10;--card:#171a21;--card2:#1d212a;--line:#2a2f3a;--text:#eef0f4;--mute:#99a1b2;--dim:#667085;--accent:#ffb454;--accent2:#ff7a59;--code:#0f1116;--serif:ui-serif,"New York",Georgia,serif;--sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+@media(prefers-color-scheme:light){:root{--bg:#f6f4ef;--card:#fff;--card2:#faf8f4;--line:#e3ded3;--text:#1b1d22;--mute:#5b6270;--dim:#8a90a0;--code:#f1eee7}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.65 var(--sans)}
+a{color:var(--accent)}
+.wrap{max-width:860px;margin:0 auto;padding:26px 20px 100px}
+.top{display:flex;gap:14px;align-items:center;margin-bottom:30px}.top .sp{flex:1}
+.logo{font-family:var(--serif);font-size:21px;text-decoration:none;color:var(--text)}
+.ghost{border:1px solid var(--line);border-radius:10px;padding:7px 12px;color:var(--mute);text-decoration:none;font-size:14px}
+h1{font-family:var(--serif);font-weight:500;font-size:clamp(30px,5vw,44px);margin:0 0 8px;letter-spacing:-.5px}
+h1 em{font-style:italic;background:linear-gradient(90deg,var(--accent),var(--accent2));-webkit-background-clip:text;background-clip:text;color:transparent}
+h2{font-family:var(--serif);font-weight:500;font-size:27px;margin:46px 0 6px}
+h3{font-size:16px;margin:26px 0 6px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+p,li{color:var(--mute)}.lead{font-size:18px;max-width:640px}
+code{background:var(--code);border:1px solid var(--line);padding:1px 6px;border-radius:6px;font:13.5px ui-monospace,Menlo,monospace;color:var(--text)}
+pre{background:var(--code);border:1px solid var(--line);border-radius:14px;padding:16px;overflow:auto;font:13.5px/1.55 ui-monospace,Menlo,monospace;color:var(--text);position:relative}
+pre button{position:absolute;right:10px;top:10px;border:1px solid var(--line);background:var(--card2);color:var(--mute);border-radius:8px;padding:3px 9px;font-size:12px;cursor:pointer}
+.m{font:600 12px ui-monospace,monospace;padding:3px 8px;border-radius:7px;color:#10131a}
+.GET{background:#7dd3fc}.POST{background:#86efac}.PUT{background:#fcd34d}
+.ep{font:14.5px ui-monospace,Menlo,monospace;color:var(--text)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:6px 22px 18px;margin:14px 0}
+table{border-collapse:collapse;width:100%;font-size:14.5px}td,th{border-bottom:1px solid var(--line);padding:8px 6px;text-align:left;vertical-align:top;color:var(--mute)}th{color:var(--dim);font-weight:600}
+td:first-child{color:var(--text);font-family:ui-monospace,monospace;font-size:13.5px;white-space:nowrap}
+.tabs{display:flex;gap:6px;margin-top:10px}.tabs button{border:1px solid var(--line);background:var(--card2);color:var(--mute);border-radius:9px 9px 0 0;padding:6px 14px;cursor:pointer;font:inherit;font-size:14px}.tabs button.on{background:var(--code);color:var(--text);border-bottom-color:var(--code)}
+.tabs+pre{margin-top:0;border-top-left-radius:0}
+nav{display:flex;gap:8px;flex-wrap:wrap;margin:22px 0 0}nav a{border:1px solid var(--line);border-radius:99px;padding:5px 13px;text-decoration:none;font-size:14px;color:var(--mute)}nav a:hover{color:var(--text);border-color:var(--accent)}
+.note{border-left:3px solid var(--accent);background:var(--card);padding:10px 16px;border-radius:0 12px 12px 0;color:var(--mute);margin:16px 0}
+</style>
+</head>
+<body><div class="wrap">
+<div class="top"><a class="logo" href="./">voicecloner</a><span class="sp"></span><a class="ghost" href="./">Open the app</a></div>
+<h1>Use it from <em>your code.</em></h1>
+<p class="lead">Everything the web app does is a plain HTTP call. Record a voice clip once, then send text and get a WAV back. Five minutes, one key.</p>
+<nav><a href="#start">Quick start</a><a href="#auth">Auth</a><a href="#voice">Voice</a><a href="#narrate">Narrate</a><a href="#jobs">Jobs</a><a href="#limits">Limits &amp; errors</a></nav>
+
+<h2 id="start">Quick start</h2>
+<p>Base URL: <code class="base">…</code>. Replace <code>$KEY</code> with the access key you were given.</p>
+<div class="tabs" data-for="qs"><button class="on" data-t="curl">curl</button><button data-t="py">Python</button><button data-t="js">JavaScript</button></div>
+<pre data-g="qs" data-t="curl">export BASE="{{BASE}}"; export KEY="vc_your_key"
+
+# 1) save your voice: ~10 s of natural talking + the exact words you said (do this once)
+curl -X PUT "$BASE/api/v1/voice/calm" -H "Authorization: Bearer $KEY" \
+  -F file=@me.wav -F text="so today I uh went to the market and ..." -F consent=true
+
+# 2) ask for a narration (returns a job id right away)
+JOB=$(curl -s -X POST "$BASE/api/v1/narrate" -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"script":"Hello! This is my cloned voice.","mood":"calm","takes":2}' | python3 -c "import sys,json;print(json.load(sys.stdin)['job_id'])")
+
+# 3) poll until state is "done" (a few minutes on a CPU box)
+curl -s "$BASE/api/v1/jobs/$JOB" -H "Authorization: Bearer $KEY"
+
+# 4) download
+curl -o narration.wav "$BASE/api/v1/jobs/$JOB/final.wav" -H "Authorization: Bearer $KEY"</pre>
+<pre data-g="qs" data-t="py" hidden>import time, requests
+BASE, KEY = "{{BASE}}", "vc_your_key"
+H = {"Authorization": f"Bearer {KEY}"}
+
+# once: save your voice
+with open("me.wav", "rb") as f:
+    requests.put(f"{BASE}/api/v1/voice/calm", headers=H, files={"file": f},
+                 data={"text": "so today I uh went to the market and ...", "consent": "true"}).raise_for_status()
+
+job = requests.post(f"{BASE}/api/v1/narrate", headers=H,
+                    json={"script": "Hello! This is my cloned voice.", "mood": "calm", "takes": 2}).json()["job_id"]
+while True:
+    j = requests.get(f"{BASE}/api/v1/jobs/{job}", headers=H).json()
+    if j["state"] in ("done", "error"):
+        break
+    time.sleep(3)
+if j["state"] == "error":
+    raise SystemExit(j["error"])
+open("narration.wav", "wb").write(requests.get(f"{BASE}/api/v1/jobs/{job}/final.wav", headers=H).content)
+print([(c["chosen_seed"], c["chosen_score"]) for c in j["result"]["chunks"]])</pre>
+<pre data-g="qs" data-t="js" hidden>const BASE = "{{BASE}}", KEY = "vc_your_key";
+const H = { Authorization: `Bearer ${KEY}` };
+
+const { job_id } = await (await fetch(`${BASE}/api/v1/narrate`, {
+  method: "POST", headers: { ...H, "Content-Type": "application/json" },
+  body: JSON.stringify({ script: "Hello! This is my cloned voice.", mood: "calm", takes: 2 }),
+})).json();
+
+let j;
+do { await new Promise(r => setTimeout(r, 3000));
+     j = await (await fetch(`${BASE}/api/v1/jobs/${job_id}`, { headers: H })).json();
+} while (j.state === "queued" || j.state === "running");
+
+const wav = await (await fetch(`${BASE}/api/v1/jobs/${job_id}/final.wav`, { headers: H })).blob();
+new Audio(URL.createObjectURL(wav)).play();</pre>
+
+<h2 id="auth">Authentication</h2>
+<p>Send your key on every call (except <code>/health</code>) as <code>Authorization: Bearer vc_…</code> or <code>X-API-Key: vc_…</code>. Each key has its own private voice. Ask the server owner for a key, or run <code>python vc.py keys add YOURNAME</code> on your own copy.</p>
+<div class="note">Don't put the key in a public web page: anyone who sees it can generate audio in your voice.</div>
+
+<h2 id="voice">Voice</h2>
+<p>Your voice is up to six reference clips, one per mood: <code>calm</code>, <code>warm</code>, <code>tired</code>, <code>serious</code>, <code>excited</code>, <code>funny</code>. The model copies the mood of the clip. A missing mood borrows one: serious→calm, excited and funny→warm. Old clips are never overwritten.</p>
+<div class="card">
+<h3><span class="m GET">GET</span><span class="ep">/api/v1/voice</span></h3>
+<p>Which moods have a clip, what each says, and which ones borrow. Also <code>consent</code>: whether you've confirmed the voice is yours.</p>
+<h3><span class="m POST">POST</span><span class="ep">/api/v1/voice/analyze</span></h3>
+<p>Multipart <code>file</code> (wav, mp3, m4a, webm…). Checks level, length and noise, and auto-transcribes. Saves nothing. Returns <code>{"report":{"duration","peak_db","noise_floor_db","warnings":[…]},"transcript":"…"}</code>. Warnings: too short (&lt;6 s), too quiet (peak &lt; −18 dB), clipping (peak &gt; −0.5 dB), noisy.</p>
+<h3><span class="m PUT">PUT</span><span class="ep">/api/v1/voice/{mood}</span></h3>
+<table><tr><th>field</th><th>meaning</th></tr>
+<tr><td>file</td><td>the clip: about 10 s of <b>natural</b> talking, "uh"s included, not reading aloud</td></tr>
+<tr><td>text</td><td>what you said, <b>word for word</b>. The quality of the clone depends on it. Use <code>/analyze</code> for a first draft, then fix it</td></tr>
+<tr><td>consent</td><td><code>true</code> the first time: the voice is yours, or the speaker gave permission</td></tr></table>
+<h3><span class="m GET">GET</span><span class="ep">/api/v1/voice/{mood}/audio</span></h3><p>Plays back the saved clip.</p>
+</div>
+
+<h2 id="narrate">Narrate</h2>
+<div class="card">
+<h3><span class="m POST">POST</span><span class="ep">/api/v1/preview</span></h3>
+<p>JSON <code>{"script","mood"}</code>. Returns the exact text that will be spoken (numbers spelled out: "GTX 1050" → "GTX ten fifty"), the chunks, and which clip each uses. Free and instant; call it before generating.</p>
+<h3><span class="m POST">POST</span><span class="ep">/api/v1/narrate</span> <small style="color:var(--dim)">→ 202</small></h3>
+<table><tr><th>field</th><th>meaning</th></tr>
+<tr><td>script</td><td>plain text, or one line per mood: <code>VO [warm]: Hello there.</code>. Blank lines separate paragraphs</td></tr>
+<tr><td>mood</td><td>optional; forces one mood for the whole script</td></tr>
+<tr><td>takes</td><td>1–4 (default 2). Each take uses a different seed (7, 21, 43, 99); the best transcript match wins. More takes = more time</td></tr>
+<tr><td>lufs</td><td>optional loudness target for a finished export, e.g. <code>-14</code></td></tr></table>
+<p>Returns <code>{"job_id","state","position","poll"}</code> immediately. Generation is queued: one job runs at a time on the server.</p>
+</div>
+
+<h2 id="jobs">Jobs and results</h2>
+<div class="card">
+<h3><span class="m GET">GET</span><span class="ep">/api/v1/jobs/{id}</span></h3>
+<p><code>state</code> is <code>queued</code> → <code>running</code> → <code>done</code> or <code>error</code>. While running you get <code>progress {done,total}</code> and a <code>log</code>. When done, <code>result</code> contains:</p>
+<pre>{
+  "final_url": "/api/v1/jobs/ab12/final.wav",
+  "chunks": [{ "index": 1, "mood_used": "calm", "chosen_seed": 21, "chosen_score": 0.98,
+               "takes": [{ "seed": 7, "score": 0.91, "check": true, "heard": "…", "url": "…/takes/1/7.wav" }, …] }],
+  "lines": [{ "text": "Hello!", "start": 0.0, "end": 0.74 }, …],   // caption timings
+  "ai_voice": true
+}</pre>
+<p><code>score</code> is how closely a transcript of the take matches your script (1.0 = identical). Below 0.93 we flag <code>check: true</code> and show what was heard. <b>A good score means the words are right, not that it sounds good: listen.</b></p>
+<h3><span class="m GET">GET</span><span class="ep">/api/v1/jobs/{id}/final.wav</span></h3><p>48 kHz mono WAV, levelled, tagged <code>AI voice</code> in its metadata.</p>
+<h3><span class="m GET">GET</span><span class="ep">/api/v1/jobs/{id}/takes/{chunk}/{seed}.wav</span></h3><p>Any individual take.</p>
+<h3><span class="m GET">GET</span><span class="ep">/api/v1/jobs/{id}/captions.srt</span> · <span class="ep">/final.json</span></h3><p>Caption file with a start and end time per line, and the full details.</p>
+<h3><span class="m POST">POST</span><span class="ep">/api/v1/jobs/{id}/pick</span></h3><p>JSON <code>{"seed":21}</code>. Switch the final WAV to another take. Instant, nothing is regenerated.</p>
+<h3><span class="m GET">GET</span><span class="ep">/api/v1/status</span> · <span class="ep">/api/v1/jobs</span> · <span class="ep">/api/v1/health</span></h3><p>Server profile and queue length · your recent jobs · liveness (no key needed).</p>
+</div>
+
+<h2 id="limits">Limits and errors</h2>
+<table>
+<tr><th>limit</th><th>value</th></tr>
+<tr><td>script length</td><td>300 words per job</td></tr>
+<tr><td>jobs</td><td>one active job per key; the server queues up to 4</td></tr>
+<tr><td>clip upload</td><td>12 MB, 45 s</td></tr>
+<tr><td>speed</td><td>CPU-only server: expect several times real time per take. <code>/status</code> shows <code>realtime_factor</code> once measured</td></tr></table>
+<p>Errors are JSON: <code>{"error":"…explanation…"}</code>. <b>400</b> bad input (message says what) · <b>401</b> missing or wrong key · <b>404</b> unknown job (jobs are forgotten if the server restarts; files stay) · <b>409</b> job not finished · <b>413</b> clip too big · <b>429</b> you already have a job running, or the queue is full · <b>503</b> busy transcribing, retry in a few seconds.</p>
+<div class="note"><b>Responsible use.</b> Only clone your own voice, or one you have permission to use. Every file carries <code>AI voice</code> in its metadata; if you publish the audio, label it as AI-generated. Your clips are stored on the server and are never sent to any other service.</div>
+</div>
+<script>
+const base=location.origin+location.pathname.replace(/guide\/?$/,"").replace(/\/$/,"");
+document.querySelectorAll(".base").forEach(e=>e.textContent=base);
+document.querySelectorAll("pre").forEach(p=>{const txt=p.textContent.split("{{BASE}}").join(base);p.textContent=txt;
+  const b=document.createElement("button");b.textContent="copy";b.onclick=()=>{navigator.clipboard.writeText(txt);b.textContent="copied";setTimeout(()=>b.textContent="copy",1200)};p.appendChild(b)});
+document.querySelectorAll(".tabs").forEach(t=>t.querySelectorAll("button").forEach(b=>b.onclick=()=>{
+  t.querySelectorAll("button").forEach(x=>x.classList.toggle("on",x===b));
+  document.querySelectorAll('pre[data-g="'+t.dataset.for+'"]').forEach(p=>p.hidden=p.dataset.t!==b.dataset.t)}));
+</script></body></html>

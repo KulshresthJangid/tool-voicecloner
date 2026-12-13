@@ -9,7 +9,7 @@ from pathlib import Path
 
 from . import doctor, paths, runtime
 
-HEAVY = {"say", "record", "benchmark", "ui"}
+HEAVY = {"say", "record", "benchmark", "ui", "serve"}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -49,6 +49,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     u = sub.add_parser("ui", help="local web page (127.0.0.1 only)")
     u.add_argument("--port", type=int, default=7860)
+    sv = sub.add_parser("serve", help="web UI + HTTP API (127.0.0.1; put nginx in front). Needs API keys.")
+    sv.add_argument("--port", type=int, default=7870)
+
+    k = sub.add_parser("keys", help="manage API keys: keys add NAME | keys list | keys revoke NAME")
+    k.add_argument("action", choices=["add", "list", "revoke"])
+    k.add_argument("name", nargs="?")
     return ap
 
 
@@ -76,10 +82,27 @@ def main(argv=None) -> None:
             prof = dict(prof, torch_index=prof["torch_index"])
         setup_env.setup(name, prof, args.engine, args.yes, hw)
         return
+    if args.cmd == "keys":
+        from . import keys
+        if args.action == "list":
+            print("\n".join(keys.listing()) or "(no keys yet)")
+        elif not args.name:
+            raise SystemExit("keys %s needs a NAME" % args.action)
+        elif args.action == "add":
+            k = keys.add(args.name)
+            print("API key for %s (shown once, store it safely):\n\n  %s\n" % (args.name, k))
+        else:
+            print("revoked %d key(s) for %s (their voice files are kept)" % (keys.revoke(args.name), args.name))
+        return
     if args.cmd in HEAVY and not paths.inside_venv():
         _reexec_in_venv()
 
-    runtime.ensure_consent(args.i_confirm_voice_is_mine)
+    if args.cmd == "serve":  # consent is per user, recorded when they save their first clip
+        from . import server
+        server.serve(args.port, args.profile)
+        return
+    if not (args.cmd == "benchmark" and args.ref):  # a benchmark on an explicit test clip makes no voice claim
+        runtime.ensure_consent(args.i_confirm_voice_is_mine)
     from .voices import VoiceStore
     voice = VoiceStore(args.voice)
 

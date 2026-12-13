@@ -137,6 +137,7 @@ class Narrator:
         out.mkdir(parents=True, exist_ok=True)
 
         chosen_audio, chunk_info = [], []
+        self.progress = [0, len(chunks) * len(seeds)]
         t_all = time.time()
         for ci, c in enumerate(chunks):
             used, clip, ref_text, note = resolved[ci]
@@ -153,6 +154,7 @@ class Narrator:
                     if info is None:
                         continue
                 takes_info.append(info)
+                self.progress[0] += 1
                 flag = "" if info["score"] >= CHECK_BELOW else "   <-- CHECK"
                 self.log("[chunk %d] seed %2d  score %.3f  %.1fs%s" % (ci + 1, seed, info["score"], info["duration"], flag))
                 if info["score"] < CHECK_BELOW:
