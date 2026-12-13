@@ -33,11 +33,11 @@ class ChooseProfile(unittest.TestCase):
         self.assertEqual((s["dtype"], s["threads"], s["model"]), ("float32", 3, P.MODEL_06B))
         self.assertFalse(s["tested"])
 
-    def test_3gb_gpu_empty_is_gpu_small_with_float16(self):
+    def test_3gb_gpu_empty_is_gpu_small_bfloat16(self):
         h = hw(3072, 0, bf16=False)
         name, _ = P.choose_profile(h)
         self.assertEqual(name, "gpu-small")
-        self.assertEqual(P.profile_settings(name, h)["dtype"], "float16")
+        self.assertEqual(P.profile_settings(name, h)["dtype"], "bfloat16")
 
     def test_8gb_gpu_is_gpu_small_bf16(self):
         h = hw(8192, 4096)  # only 4 GB free: below the 6 GB gpu-full bar

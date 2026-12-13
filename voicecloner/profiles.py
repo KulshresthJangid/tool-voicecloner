@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional, Tuple
 
 GPU_FULL_MIN_FREE_VRAM_GB = 6.0
-GPU_SMALL_MIN_FREE_VRAM_GB = 2.5  # estimate: 0.6B bf16 weights + codec + activations
+GPU_SMALL_MIN_FREE_VRAM_GB = 2.6  # measured on a GTX 1050: peak 2.46 GB for x-vector generation
 CPU_MIN_FREE_RAM_GB = 6.0
 CPU_MIN_FREE_DISK_GB = 8.0
 GPU_MIN_FREE_DISK_GB = 15.0  # CUDA torch + model + whisper
@@ -23,7 +23,7 @@ PROFILES: Dict[str, Dict[str, Any]] = {
     ),
     "gpu-small": dict(
         model=MODEL_06B, device="cuda", dtype="bfloat16", attn="sdpa", download_gb=2.5,
-        whisper=("small.en", "cuda", "float16"), torch_index="cu124", tested=False,
+        whisper=("small.en", "cpu", "int8"), torch_index="cu124", tested=False,  # VRAM is for the TTS model
     ),
     "cpu": dict(
         model=MODEL_06B, device="cpu", dtype="float32", attn="sdpa", download_gb=2.5,
@@ -111,8 +111,7 @@ def profile_settings(name: str, hw: dict) -> Dict[str, Any]:
     s = dict(PROFILES[name])
     s["name"] = name
     g = _nvidia(hw)
-    if name == "gpu-small" and g and not g.get("bf16"):
-        s["dtype"] = "float16"
+    # Measured on a GTX 1050 (no native bf16): float16 gives NaN probabilities, bfloat16 works (emulated).
     if name == "cpu":
         cores = (hw.get("cpu") or {}).get("physical_cores") or 2
         s["threads"] = max(1, cores - 1)

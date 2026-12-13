@@ -121,7 +121,8 @@ def init(profile_override: Optional[str] = None) -> None:
         STATE["profile"], STATE["prof"] = "cpu", dict(profiles.PROFILES["cpu"], name="cpu", threads=2)
         _mock_install()
     else:
-        name, prof, _ = runtime.load_profile(profile_override)
+        runtime.free_gpu_neighbours()
+        name, prof, _ = runtime.load_profile(profile_override or os.environ.get("VC_PROFILE") or None)
         runtime.be_polite(prof)
         STATE["profile"], STATE["prof"] = name, prof
     threading.Thread(target=_worker, daemon=True).start()
@@ -133,6 +134,8 @@ def _get_engine():
         return STATE["mock_engine"]
     with _engine_lock:
         if STATE["engine"] is None:
+            if STATE["prof"].get("device") == "cuda":
+                runtime.free_gpu_neighbours()
             from .engine_qwen import QwenEngine
             STATE["engine"] = QwenEngine(STATE["prof"])
         return STATE["engine"]
@@ -148,6 +151,12 @@ def _idle_unloader() -> None:
                 if STATE["running"] is None:
                     STATE["engine"] = None
                     gc.collect()
+                    try:
+                        import torch
+                        if torch.cuda.is_available():
+                            torch.cuda.empty_cache()
+                    except Exception:
+                        pass
 
 
 def _worker() -> None:

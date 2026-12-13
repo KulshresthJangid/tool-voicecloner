@@ -96,3 +96,24 @@ def peak_memory_mb() -> Optional[float]:
     except Exception:
         pass
     return None
+
+
+def free_gpu_neighbours() -> None:
+    """Shared GPU: ask Ollama (VC_OLLAMA_URL, e.g. http://127.0.0.1:11434) to unload its models so the
+    VRAM is free. Ollama reloads them by itself on its next request. No-op when VC_OLLAMA_URL is unset."""
+    base = os.environ.get("VC_OLLAMA_URL", "").rstrip("/")
+    if not base:
+        return
+    import urllib.request
+    try:
+        with urllib.request.urlopen(base + "/api/ps", timeout=5) as r:
+            models = [m["name"] for m in json.load(r).get("models", [])]
+        for m in models:
+            req = urllib.request.Request(base + "/api/generate", data=json.dumps({"model": m, "keep_alive": 0}).encode(),
+                                         headers={"Content-Type": "application/json"})
+            urllib.request.urlopen(req, timeout=30).read()
+        if models:
+            time.sleep(2)
+            print("[gpu] asked Ollama to unload: " + ", ".join(models))
+    except Exception as e:  # Ollama not running or unreachable: nothing to free
+        print("[gpu] could not reach Ollama (%s); continuing" % e)

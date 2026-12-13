@@ -37,11 +37,12 @@ class QwenEngine:
 
     def mode(self) -> str:
         """'xvector' (speaker embedding only: stable, intelligible) or 'icl' (reference codes + text:
-        closer match on GPU, but babbles/loops on the CPU 0.6B model). Override with VC_CLONE_MODE."""
+        closer match on a big GPU, but babbles/loops on the CPU 0.6B model and OOMs on 3 GB). Override with VC_CLONE_MODE."""
         m = os.environ.get("VC_CLONE_MODE", "").strip().lower()
         if m in ("xvector", "icl"):
             return m
-        return "xvector" if self.prof.get("device") == "cpu" else "icl"
+        # ICL needs the 1.7B model on a big GPU: it babbles on CPU and runs out of memory on 3 GB cards.
+        return "icl" if self.prof.get("name") == "gpu-full" else "xvector"
 
     def _trimmed_ref(self, ref_wav: str) -> str:
         """Copy of the reference with leading/trailing silence removed and long pauses capped."""
