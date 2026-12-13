@@ -96,6 +96,8 @@ pre.log{background:var(--bg2);border-radius:12px;padding:12px;font:12.5px/1.5 ui
 .note{font-size:13px;color:var(--dim);margin-top:18px}
 .spoken{background:var(--bg2);border-radius:12px;padding:12px 14px;font-size:14.5px;color:var(--mute);margin-top:8px;white-space:pre-wrap}
 .hide{display:none!important}
+.fl{display:block;font-size:13px;color:var(--dim);margin:14px 0 6px}
+.sheet h2{margin-top:0}
 .gate{position:fixed;inset:0;display:grid;place-items:center;background:var(--bg);z-index:50;padding:20px}
 .gate .box{width:min(440px,100%)}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--card);border:1px solid var(--line);padding:11px 18px;border-radius:12px;box-shadow:0 10px 40px rgba(0,0,0,.4);z-index:60;max-width:90vw}
@@ -107,12 +109,21 @@ canvas.wave{min-width:0;flex:1;width:100%}
 <body>
 <div class="gate hide" id="gate">
   <div class="box">
-    <div class="logo" style="margin-bottom:18px"><div class="mark"><i></i><i></i><i></i><i></i><i></i></div>voicecloner</div>
-    <h1 style="font-size:34px">Welcome. <em>Let's get you in.</em></h1>
-    <p class="lead" style="font-size:16px">Enter the access key you were given. It stays in this browser only.</p>
-    <input type="password" id="keyin" placeholder="vc_…" autocomplete="off" spellcheck="false">
-    <p class="bad hint hide" id="keyerr" style="margin:8px 0 0">That key didn't work.</p>
-    <div class="row" style="margin-top:14px"><button class="btn" id="keygo">Continue</button><a class="ghost" href="guide">API guide</a></div>
+    <div class="logo" style="margin-bottom:22px"><div class="mark"><i></i><i></i><i></i><i></i><i></i></div>voicecloner</div>
+    <h1 id="gtitle" style="font-size:36px">Welcome <em>back.</em></h1>
+    <p class="lead" id="gsub" style="font-size:16px;margin-bottom:18px">Sign in to your voice studio.</p>
+    <div class="chips hide" id="gmode" style="margin-bottom:6px"><button class="chip on" data-mode="login" type="button">Sign in</button><button class="chip" data-mode="signup" type="button">Create account</button></div>
+    <form id="authform" autocomplete="on">
+      <label class="fl" for="u">Username</label>
+      <input type="text" id="u" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+      <label class="fl" for="p">Password</label>
+      <div style="position:relative"><input type="password" id="p" name="password" autocomplete="current-password" required style="padding-right:70px"><button type="button" class="ghost" id="pshow" style="position:absolute;right:6px;top:6px;padding:6px 10px">Show</button></div>
+      <div id="invwrap" class="hide"><label class="fl" for="inv">Invite code</label><input type="text" id="inv" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="from whoever invited you"></div>
+      <p class="bad hint hide" id="gerr" style="margin:10px 0 0"></p>
+      <button class="btn" id="gogo" type="submit" style="width:100%;margin-top:18px">Sign in</button>
+    </form>
+    <p class="hint hide" id="nosignup" style="margin-top:14px">New here? Sign-ups are invite-only. Ask the owner for an invite code.</p>
+    <p class="hint" style="margin-top:16px">Your voice recordings stay on this server and are only visible to your account. <a href="guide">API guide</a></p>
   </div>
 </div>
 
@@ -122,7 +133,7 @@ canvas.wave{min-width:0;flex:1;width:100%}
     <div class="sp"></div>
     <span class="pill" id="statuspill"><span class="dot" id="statusdot"></span><span id="statustxt">connecting…</span></span>
     <a class="ghost" href="guide">API guide</a>
-    <button class="ghost" id="signout" title="Forget my key in this browser">Sign out</button>
+    <button class="ghost" id="acctbtn">Account</button>
   </header>
 
   <h1>Your voice, <em>narrated.</em></h1>
@@ -197,31 +208,77 @@ canvas.wave{min-width:0;flex:1;width:100%}
   </div>
 </div></div>
 
+<div class="sheet" id="acct"><div class="panel">
+  <div class="row" style="justify-content:space-between"><span class="pill">Signed in as&nbsp;<b id="acctname"></b></span><button class="ghost" id="acctclose">Close</button></div>
+  <h2 style="margin:22px 0 4px;font-family:var(--serif);font-weight:500;font-size:22px">Change password</h2>
+  <form id="pwform">
+    <input type="password" id="pw0" placeholder="Current password" autocomplete="current-password" required>
+    <input type="password" id="pw1" placeholder="New password (8+ characters)" autocomplete="new-password" required style="margin-top:8px">
+    <div class="row" style="margin-top:10px"><button class="btn sec" type="submit">Update password</button><span id="pwmsg" class="hint"></span></div>
+  </form>
+  <h2 style="margin:26px 0 4px;font-family:var(--serif);font-weight:500;font-size:22px">Use it from code</h2>
+  <p class="sub" style="margin-bottom:10px">Scripts can't type a password, so give them an API key. <a href="guide">API guide</a></p>
+  <button class="btn sec" id="mkkey" type="button">Generate API key</button>
+  <div id="apikeybox" class="hide"><p class="hint warn" style="margin:12px 0 4px">Copy it now: it is shown only once.</p><pre class="log" id="apikey" style="user-select:all"></pre><pre class="log" id="curlsample" style="user-select:all"></pre></div>
+  <div style="margin-top:26px;border-top:1px solid var(--line);padding-top:18px"><button class="btn sec" id="signout" type="button">Sign out</button></div>
+</div></div>
+
 <script>
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const MOODINFO={calm:"Even and relaxed",warm:"Friendly, like to a friend",tired:"Low and a bit slow",serious:"Borrows calm until recorded",excited:"Borrows warm until recorded",funny:"Borrows warm until recorded"};
 const TOPICS=["Tell me what you did today.","Describe the last meal you cooked or ate.","Tell me about something that annoyed you this week.","What are you working on right now, and why?","Describe the room you are sitting in.","Tell me about a trip you want to take."];
 const FEEL={calm:"in a calm, even voice",warm:"warmly, like to a friend",tired:"tired, a bit slow and low",serious:"seriously",excited:"with real excitement",funny:"playfully, like telling a joke"};
-let KEY=localStorage.getItem("vc_key")||"", ST=null, VOICE=null, MOOD="(from script)", TAKES=2, JOB=null, poll=null, step=1;
+let ME=null, ST=null, VOICE=null, MOOD="(from script)", TAKES=2, JOB=null, poll=null, step=1;
 
 async function api(path,opt={}){
-  const h=Object.assign({"Authorization":"Bearer "+KEY},opt.headers||{});
-  const r=await fetch("api/v1/"+path,Object.assign({},opt,{headers:h}));
-  if(r.status===401){showGate(true);throw new Error("auth")}
+  const h=Object.assign({"X-VC":"1"},opt.headers||{});
+  const r=await fetch("api/v1/"+path,Object.assign({credentials:"same-origin"},opt,{headers:h}));
   const ct=r.headers.get("content-type")||"";
   const body=ct.includes("json")?await r.json():r;
+  if(r.status===401&&!opt.quiet){showGate();throw new Error("auth")}
   if(!r.ok) throw new Error((body&&body.error)||("HTTP "+r.status));
   return body;
 }
-async function blobUrl(path){const r=await fetch("api/v1/"+path,{headers:{"Authorization":"Bearer "+KEY}});return URL.createObjectURL(await r.blob())}
+async function blobUrl(path){const r=await fetch("api/v1/"+path,{credentials:"same-origin"});return URL.createObjectURL(await r.blob())}
 function toast(t,ms=3500){const d=document.createElement("div");d.className="toast";d.textContent=t;document.body.appendChild(d);setTimeout(()=>d.remove(),ms)}
 
-/* ---------- gate ---------- */
-function showGate(err){$("#gate").classList.remove("hide");$("#app").classList.add("hide");if(err)$("#keyerr").classList.remove("hide")}
-$("#keygo").onclick=async()=>{KEY=$("#keyin").value.trim();localStorage.setItem("vc_key",KEY);$("#keyerr").classList.add("hide");try{await boot();$("#gate").classList.add("hide");$("#app").classList.remove("hide")}catch(e){}};
-$("#keyin").addEventListener("keydown",e=>{if(e.key==="Enter")$("#keygo").click()});
-$("#signout").onclick=()=>{localStorage.removeItem("vc_key");KEY="";showGate(false)};
+/* ---------- sign in ---------- */
+let AUTHMODE="login", CFG=null;
+async function showGate(){
+  $("#gate").classList.remove("hide");$("#app").classList.add("hide");
+  if(!CFG){try{CFG=await (await fetch("api/v1/auth/config")).json()}catch(e){CFG={invite_required:false,can_signup:false}}}
+  setMode(AUTHMODE)}
+function setMode(m){AUTHMODE=m;$$("#gmode .chip").forEach(c=>c.classList.toggle("on",c.dataset.mode===m));
+  const su=m==="signup";
+  $("#gtitle").innerHTML=su?"Create your <em>account.</em>":"Welcome <em>back.</em>";
+  $("#gsub").textContent=su?"Pick a username and password. Your voice stays private to your account.":"Sign in to your voice studio.";
+  $("#invwrap").classList.toggle("hide",!(su&&CFG.invite_required));
+  $("#gogo").textContent=su?"Create account":"Sign in";
+  $("#p").autocomplete=su?"new-password":"current-password";
+  $("#gerr").classList.add("hide");
+  $("#gmode").classList.toggle("hide",!CFG.can_signup);
+  $("#nosignup").classList.toggle("hide",CFG.can_signup)}
+$$("#gmode .chip").forEach(c=>c.onclick=()=>setMode(c.dataset.mode));
+$("#pshow").onclick=()=>{const p=$("#p");p.type=p.type==="password"?"text":"password";$("#pshow").textContent=p.type==="password"?"Show":"Hide"};
+$("#authform").onsubmit=async e=>{e.preventDefault();$("#gerr").classList.add("hide");$("#gogo").disabled=true;
+  try{const body={username:$("#u").value.trim(),password:$("#p").value};if(AUTHMODE==="signup")body.invite=$("#inv").value.trim();
+    await api("auth/"+AUTHMODE,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),quiet:true});
+    $("#p").value="";await enter()}
+  catch(err){$("#gerr").textContent=err.message;$("#gerr").classList.remove("hide")}finally{$("#gogo").disabled=false}};
+async function enter(){await boot();$("#gate").classList.add("hide");$("#app").classList.remove("hide");go(hasClip()?2:1)}
+
+/* ---------- account menu ---------- */
+$("#acctbtn").onclick=()=>{$("#acctname").textContent=ME.username;$("#apikeybox").classList.add("hide");$("#pwmsg").textContent="";$("#acct").classList.add("show")};
+$("#acctclose").onclick=()=>$("#acct").classList.remove("show");
+$("#mkkey").onclick=async()=>{if(ME.has_api_key&&!confirm("This replaces your current API key. Scripts using the old key will stop working. Continue?"))return;
+  try{const r=await api("auth/apikey",{method:"POST"});ME.has_api_key=true;$("#apikey").textContent=r.key;
+    $("#curlsample").textContent='curl '+location.origin+location.pathname+'api/v1/status -H "Authorization: Bearer '+r.key+'"';$("#apikeybox").classList.remove("hide")}catch(e){toast(e.message,5000)}};
+$("#pwform").onsubmit=async e=>{e.preventDefault();
+  try{await api("auth/password",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({current:$("#pw0").value,new:$("#pw1").value}),quiet:true});
+    $("#pwmsg").className="ok hint";$("#pwmsg").textContent="Password changed.";$("#pw0").value=$("#pw1").value=""}
+  catch(err){$("#pwmsg").className="bad hint";$("#pwmsg").textContent=err.message}};
+$("#signout").onclick=async()=>{try{await api("auth/logout",{method:"POST",quiet:true})}catch(e){}$("#acct").classList.remove("show");JOB=null;clearInterval(poll);showGate()};
 
 /* ---------- steps ---------- */
 function go(n){step=n;$$(".card").forEach(c=>c.classList.add("hide"));$("#s"+n).classList.remove("hide");
@@ -231,6 +288,7 @@ const hasClip=()=>VOICE&&VOICE.moods.some(m=>m.has_clip);
 
 /* ---------- status + voice ---------- */
 async function boot(){
+  ME=await api("auth/me");$("#acctbtn").textContent=ME.username;
   ST=await api("status");
   if(ST.realtime_factor&&ST.realtime_factor>4)TAKES=1;
   const busy=ST.queue>0;$("#statusdot").classList.toggle("busy",busy);
@@ -334,8 +392,8 @@ async function setFinal(url){if(fAudio){fAudio.pause()}fAudio=new Audio(url);con
   $("#fplay").onclick=()=>fAudio.paused?fAudio.play():fAudio.pause();cv.onclick=e=>{const r=cv.getBoundingClientRect();fAudio.currentTime=(e.clientX-r.left)/r.width*fAudio.duration;draw()}}
 
 /* start */
-(async()=>{if(!KEY)return showGate(false);try{await boot()}catch(e){if(e.message!=="auth")$("#statustxt").textContent="offline"}})();
-setInterval(()=>{if(KEY&&!$("#app").classList.contains("hide"))api("status").then(s=>{ST=s;$("#statusdot").classList.toggle("busy",s.queue>0);$("#statustxt").textContent=(s.mock?"demo mode · ":"")+(s.queue>0?s.queue+" in queue":"ready")+" · "+s.device}).catch(()=>{})},15000);
+(async()=>{try{await enter()}catch(e){if(e.message!=="auth")$("#statustxt").textContent="offline"}})();
+setInterval(()=>{if(!$("#app").classList.contains("hide"))api("status",{quiet:true}).then(s=>{ST=s;$("#statusdot").classList.toggle("busy",s.queue>0);$("#statustxt").textContent=(s.mock?"demo mode · ":"")+(s.queue>0?s.queue+" in queue":"ready")+" · "+s.device}).catch(()=>{})},15000);
 </script>
 </body>
 </html>

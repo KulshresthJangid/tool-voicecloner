@@ -120,6 +120,58 @@ class ServerApi(unittest.TestCase):
         self.keys.revoke("carol")
         self.assertEqual(self.c.get("/api/v1/status", headers={"Authorization": "Bearer " + k}).status_code, 401)
 
+    def test_12_signup_login_session_flow(self):
+        from voicecloner import accounts
+        code = accounts.invite_code(create_new=True)
+        c = TestClient(self.server.app)
+        cfg = c.get("/api/v1/auth/config").json()
+        self.assertTrue(cfg["invite_required"] and cfg["can_signup"])
+        # wrong invite, weak password, bad username are refused with friendly messages
+        r = c.post("/api/v1/auth/signup", json={"username": "dave", "password": "longenough1", "invite": "nope"})
+        self.assertEqual(r.status_code, 403)
+        r = c.post("/api/v1/auth/signup", json={"username": "dave", "password": "short", "invite": code})
+        self.assertEqual((r.status_code, "8 characters" in r.json()["error"]), (400, True))
+        self.assertEqual(c.post("/api/v1/auth/signup", json={"username": "a b", "password": "longenough1", "invite": code}).status_code, 400)
+        # good signup signs in (cookie) and is case-insensitive on username
+        r = c.post("/api/v1/auth/signup", json={"username": "Dave", "password": "longenough1", "invite": code})
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("vc_session", c.cookies)
+        self.assertEqual(c.get("/api/v1/auth/me").json()["username"], "dave")
+        # state-changing call with the cookie needs the X-VC header (CSRF guard); reads do not
+        self.assertEqual(c.post("/api/v1/auth/apikey").status_code, 403)
+        k = c.post("/api/v1/auth/apikey", headers={"X-VC": "1"}).json()["key"]
+        self.assertEqual(TestClient(self.server.app).get("/api/v1/status", headers={"Authorization": "Bearer " + k}).json()["user"], "dave")
+        # duplicate username
+        self.assertEqual(TestClient(self.server.app).post("/api/v1/auth/signup", json={"username": "dave", "password": "longenough1", "invite": code}).status_code, 400)
+        # logout then wrong / right password
+        c.post("/api/v1/auth/logout", headers={"X-VC": "1"}); c.cookies.clear()
+        self.assertEqual(c.get("/api/v1/auth/me").status_code, 401)
+        self.assertEqual(c.post("/api/v1/auth/login", json={"username": "dave", "password": "wrongwrong"}).status_code, 401)
+        self.assertEqual(c.post("/api/v1/auth/login", json={"username": "DAVE", "password": "longenough1"}).status_code, 200)
+        # password change signs out other sessions
+        other = TestClient(self.server.app)
+        other.post("/api/v1/auth/login", json={"username": "dave", "password": "longenough1"})
+        r = c.post("/api/v1/auth/password", headers={"X-VC": "1"}, json={"current": "longenough1", "new": "newpassword9"})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(c.get("/api/v1/auth/me").status_code, 200)
+        self.assertEqual(other.get("/api/v1/auth/me").status_code, 401)
+        # a tampered cookie is rejected
+        bad = TestClient(self.server.app)
+        bad.cookies.set("vc_session", c.cookies.get("vc_session")[:-3] + "xyz")
+        self.assertEqual(bad.get("/api/v1/auth/me").status_code, 401)
+
+    def test_13_cannot_claim_an_existing_voice_name(self):
+        from voicecloner import accounts
+        code = accounts.invite_code()
+        r = TestClient(self.server.app).post("/api/v1/auth/signup", json={"username": "alice", "password": "longenough1", "invite": code})
+        self.assertEqual(r.status_code, 400)  # alice has an API key and a saved voice
+
+    def test_14_login_throttle(self):
+        c = TestClient(self.server.app)
+        for _ in range(5):
+            self.assertEqual(c.post("/api/v1/auth/login", json={"username": "ghost", "password": "xxxxxxxx"}).status_code, 401)
+        self.assertEqual(c.post("/api/v1/auth/login", json={"username": "ghost", "password": "xxxxxxxx"}).status_code, 429)
+
     def test_11_pages_served(self):
         self.assertIn("voicecloner", self.c.get("/").text)
         self.assertIn("API", self.c.get("/guide").text)

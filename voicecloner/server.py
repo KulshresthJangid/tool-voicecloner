@@ -17,11 +17,11 @@ import uuid
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel
 
-from . import __version__, audio, keys, narrate, paths, profiles, runtime, scoring
+from . import __version__, accounts, audio, keys, narrate, paths, profiles, runtime, scoring
 from .voices import VoiceStore
 
 WEB = Path(__file__).parent / "web"
@@ -31,6 +31,8 @@ MAX_WORDS = int(os.environ.get("VC_MAX_WORDS", "300"))
 MAX_QUEUE = int(os.environ.get("VC_MAX_QUEUE", "4"))
 IDLE_UNLOAD_S = int(os.environ.get("VC_IDLE_UNLOAD_S", "600"))
 MAX_UPLOAD = 12 * 1024 * 1024
+SIGNUP = os.environ.get("VC_SIGNUP", "invite")  # invite | open | closed
+COOKIE = "vc_session"
 
 
 class Job:
@@ -176,14 +178,122 @@ def _worker() -> None:
 
 # ---------- auth ----------
 
-def auth(authorization: Optional[str] = Header(None), x_api_key: Optional[str] = Header(None)) -> dict:
+def auth(request: Request, authorization: Optional[str] = Header(None), x_api_key: Optional[str] = Header(None)) -> dict:
+    """A signed-in browser session (cookie) or an API key (Bearer / X-API-Key)."""
     if NO_AUTH:
         return {"name": "local", "voice": "me"}
     key = x_api_key or (authorization[7:] if authorization and authorization.lower().startswith("bearer ") else None)
-    rec = keys.verify(key)
-    if not rec:
-        raise HTTPException(401, "Missing or invalid API key. Send  Authorization: Bearer <key>  (or X-API-Key).")
-    return rec
+    rec = keys.verify(key) if key else None
+    if rec:
+        return rec
+    tok = request.cookies.get(COOKIE)
+    user = accounts.verify_token(tok) if tok else None
+    if user:
+        if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("x-vc") != "1":
+            raise HTTPException(403, "Missing X-VC header (cross-site request blocked).")
+        return {"name": user, "voice": user}
+    raise HTTPException(401, "Please sign in. (API clients: send  Authorization: Bearer <key>.)")
+
+
+_FAILS: Dict[str, List[float]] = {}
+
+
+def _throttle(request: Request, username: str, record_fail: bool = False) -> None:
+    """5 failed sign-ins per 10 minutes per (address, username)."""
+    ip = request.headers.get("x-real-ip") or (request.client.host if request.client else "?")
+    k = "%s|%s" % (ip, username)
+    now = time.time()
+    fails = [t for t in _FAILS.get(k, []) if now - t < 600]
+    if record_fail:
+        fails.append(now)
+    _FAILS[k] = fails
+    if not record_fail and len(fails) >= 5:
+        raise HTTPException(429, "Too many wrong attempts. Wait 10 minutes and try again.")
+
+
+def _set_session(request: Request, response: Response, username: str) -> None:
+    prefix = request.headers.get("x-forwarded-prefix", "").rstrip("/") or "/"
+    secure = request.headers.get("x-forwarded-proto") == "https"
+    response.set_cookie(COOKIE, accounts.make_token(username), max_age=accounts.SESSION_DAYS * 86400, httponly=True,
+                        samesite="lax", secure=secure, path=prefix)
+
+
+class Creds(BaseModel):
+    username: str
+    password: str
+    invite: Optional[str] = None
+
+
+class PwChange(BaseModel):
+    current: str
+    new: str
+
+
+@app.get("/api/v1/auth/config")
+def auth_config():
+    return {"signup": SIGNUP, "invite_required": SIGNUP == "invite", "min_password": accounts.MIN_PASSWORD,
+            "can_signup": SIGNUP == "open" or (SIGNUP == "invite" and bool(accounts.invite_code()))}
+
+
+@app.post("/api/v1/auth/signup")
+def signup(c: Creds, request: Request, response: Response):
+    """Create an account and sign in. Needs the invite code unless the server runs open signup."""
+    if SIGNUP == "closed":
+        raise HTTPException(403, "Sign-ups are closed. Ask the owner for an account.")
+    _throttle(request, "signup")
+    if SIGNUP == "invite" and not accounts.check_invite(c.invite or ""):
+        _throttle(request, "signup", record_fail=True)
+        raise HTTPException(403, "That invite code isn't valid. Ask whoever invited you for the current one.")
+    try:
+        name = accounts.create(c.username, c.password)
+    except accounts.AccountError as e:
+        raise HTTPException(400, str(e))
+    _set_session(request, response, name)
+    return {"username": name}
+
+
+@app.post("/api/v1/auth/login")
+def login(c: Creds, request: Request, response: Response):
+    uname = accounts.normalize(c.username)
+    _throttle(request, uname)
+    name = accounts.authenticate(uname, c.password)
+    if not name:
+        _throttle(request, uname, record_fail=True)
+        raise HTTPException(401, "Wrong username or password.")
+    _set_session(request, response, name)
+    return {"username": name}
+
+
+@app.post("/api/v1/auth/logout")
+def logout(request: Request, response: Response):
+    prefix = request.headers.get("x-forwarded-prefix", "").rstrip("/") or "/"
+    response.delete_cookie(COOKIE, path=prefix)
+    return {"ok": True}
+
+
+@app.get("/api/v1/auth/me")
+def me(user: dict = Depends(auth)):
+    has_key = any(v["name"] == user["name"] and not v.get("revoked") for v in keys._load().values())
+    return {"username": user["name"], "has_api_key": has_key}
+
+
+@app.post("/api/v1/auth/password")
+def change_password(p: PwChange, request: Request, response: Response, user: dict = Depends(auth)):
+    if not accounts.authenticate(user["name"], p.current):
+        raise HTTPException(400, "Your current password isn't right.")
+    try:
+        accounts.set_password(user["name"], p.new)
+    except accounts.AccountError as e:
+        raise HTTPException(400, str(e))
+    _set_session(request, response, user["name"])  # other devices are signed out, this one stays in
+    return {"ok": True}
+
+
+@app.post("/api/v1/auth/apikey")
+def make_api_key(user: dict = Depends(auth)):
+    """Create (or replace) your API key for scripts. Shown once."""
+    keys.revoke(user["name"])
+    return {"key": keys.add(user["name"]), "note": "Shown once. Send it as  Authorization: Bearer <key>."}
 
 
 def _consented(voice: VoiceStore) -> bool:

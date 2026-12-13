@@ -55,6 +55,14 @@ def build_parser() -> argparse.ArgumentParser:
     k = sub.add_parser("keys", help="manage API keys: keys add NAME | keys list | keys revoke NAME")
     k.add_argument("action", choices=["add", "list", "revoke"])
     k.add_argument("name", nargs="?")
+    us = sub.add_parser("users", help="accounts: users add NAME | list | passwd NAME | disable NAME")
+    us.add_argument("action", choices=["add", "list", "passwd", "disable"])
+    us.add_argument("name", nargs="?")
+    us.add_argument("--password", help="avoid: shows up in shell history. Omit to be prompted.")
+    us.add_argument("--claim-existing", action="store_true", help="let this account take over existing voice data of that name")
+
+    iv = sub.add_parser("invite", help="show the sign-up invite code (--new makes a fresh one, old code stops working)")
+    iv.add_argument("--new", action="store_true")
     return ap
 
 
@@ -81,6 +89,32 @@ def main(argv=None) -> None:
         if args.engine == "chatterbox":
             prof = dict(prof, torch_index=prof["torch_index"])
         setup_env.setup(name, prof, args.engine, args.yes, hw)
+        return
+    if args.cmd == "invite":
+        from . import accounts
+        code = accounts.invite_code(create_new=args.new or accounts.invite_code() is None)
+        print("Invite code: %s\nGive this to people who should be able to create an account." % code)
+        return
+    if args.cmd == "users":
+        import getpass
+        from . import accounts
+        if args.action == "list":
+            print("\n".join(accounts.listing()) or "(no accounts yet)")
+            return
+        if not args.name:
+            raise SystemExit("users %s needs a NAME" % args.action)
+        try:
+            if args.action == "disable":
+                print("disabled" if accounts.disable(args.name) else "no such account")
+                return
+            pw = args.password or getpass.getpass("Password for %s: " % args.name)
+            if args.action == "add":
+                print("created account %s" % accounts.create(args.name, pw, claim_existing=args.claim_existing))
+            else:
+                accounts.set_password(args.name, pw)
+                print("password updated (all their sessions were signed out)")
+        except accounts.AccountError as e:
+            raise SystemExit(str(e))
         return
     if args.cmd == "keys":
         from . import keys

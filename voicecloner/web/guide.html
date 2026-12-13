@@ -41,7 +41,7 @@ nav{display:flex;gap:8px;flex-wrap:wrap;margin:22px 0 0}nav a{border:1px solid v
 <nav><a href="#start">Quick start</a><a href="#auth">Auth</a><a href="#voice">Voice</a><a href="#narrate">Narrate</a><a href="#jobs">Jobs</a><a href="#limits">Limits &amp; errors</a></nav>
 
 <h2 id="start">Quick start</h2>
-<p>Base URL: <code class="base">…</code>. Replace <code>$KEY</code> with the access key you were given.</p>
+<p>Base URL: <code class="base">…</code>. Replace <code>$KEY</code> with your API key (Account → Generate API key).</p>
 <div class="tabs" data-for="qs"><button class="on" data-t="curl">curl</button><button data-t="py">Python</button><button data-t="js">JavaScript</button></div>
 <pre data-g="qs" data-t="curl">export BASE="{{BASE}}"; export KEY="vc_your_key"
 
@@ -96,8 +96,9 @@ const wav = await (await fetch(`${BASE}/api/v1/jobs/${job_id}/final.wav`, { head
 new Audio(URL.createObjectURL(wav)).play();</pre>
 
 <h2 id="auth">Authentication</h2>
-<p>Send your key on every call (except <code>/health</code>) as <code>Authorization: Bearer vc_…</code> or <code>X-API-Key: vc_…</code>. Each key has its own private voice. Ask the server owner for a key, or run <code>python vc.py keys add YOURNAME</code> on your own copy.</p>
-<div class="note">Don't put the key in a public web page: anyone who sees it can generate audio in your voice.</div>
+<p>Sign in to the website with your username and password. For code, you use an <b>API key</b> instead (a script can't type a password): open the app, choose <b>Account → Generate API key</b>, and copy it. It is shown once; generating a new one replaces the old one.</p>
+<p>Send the key on every call (except <code>/health</code>) as <code>Authorization: Bearer vc_…</code> or <code>X-API-Key: vc_…</code>. Your key and your website login share the same private voice.</p>
+<div class="note">Treat the key like a password: anyone who has it can generate audio in your voice. Don't put it in a public web page.</div>
 
 <h2 id="voice">Voice</h2>
 <p>Your voice is up to six reference clips, one per mood: <code>calm</code>, <code>warm</code>, <code>tired</code>, <code>serious</code>, <code>excited</code>, <code>funny</code>. The model copies the mood of the clip. A missing mood borrows one: serious→calm, excited and funny→warm. Old clips are never overwritten.</p>
